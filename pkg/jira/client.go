@@ -11,9 +11,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/cloudflare/cloudflared/token"
+	"github.com/rs/zerolog"
 )
 
 const (
@@ -175,9 +179,44 @@ func NewClient(c Config, opts ...ClientFunc) *Client {
 		transport.TLSClientConfig.Renegotiation = tls.RenegotiateFreelyAsClient
 	}
 
-	client.transport = transport
+	if c.AuthType != nil && *c.AuthType == AuthTypeCFAccess {
+		token.Init("jira-cli")
+		tempAccessURL, err := url.Parse(c.Server)
+		if err != nil {
+			log.Fatalf("failed to parse server URL: %v", err)
+		}
+		appInfo, err := token.GetAppInfo(tempAccessURL)
+		if err != nil {
+			log.Fatalf("failed to get cloudflared app info: %v", err)
+		}
+		logger := zerolog.New(os.Stderr)
+		tok, err := token.FetchToken(tempAccessURL, appInfo, false, false, &logger)
+		if err != nil {
+			log.Fatalf("failed to fetch cloudflared token: %v", err)
+		}
+		client.transport = NewCFAccessRoundTripper(tok, transport)
+	} else {
+		client.transport = transport
+	}
 
 	return &client
+}
+
+type cfAccessRoundTripper struct {
+	token string
+	rt    http.RoundTripper
+}
+
+// NewCFAccessRoundTripper creates a round tripper that fetches and adds Cf-Access-Tokens to all requests.
+func NewCFAccessRoundTripper(tok string, rt http.RoundTripper) *cfAccessRoundTripper {
+	return &cfAccessRoundTripper{tok, rt}
+}
+
+const cfAccessHeader = "Cf-Access-Token"
+
+func (rt *cfAccessRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	req.Header.Set(cfAccessHeader, rt.token)
+	return rt.rt.RoundTrip(req)
 }
 
 // WithTimeout is a functional opt to attach timeout to the client.
@@ -295,8 +334,28 @@ func (c *Client) request(ctx context.Context, method, endpoint string, body []by
 	return httpClient.Do(req.WithContext(ctx))
 }
 
+// redactedValue is used to replace sensitive header values in debug output.
+const redactedValue = "[REDACTED]"
+
+// sensitiveHeaders lists headers whose values must be redacted in debug output.
+var sensitiveHeaders = []string{"Authorization"}
+
 func dump(req *http.Request, res *http.Response) {
+	// Clone headers so we never mutate the original request.
+	origHeader := req.Header
+	req.Header = origHeader.Clone()
+
+	for _, h := range sensitiveHeaders {
+		if req.Header.Get(h) != "" {
+			req.Header.Set(h, redactedValue)
+		}
+	}
+
 	reqDump, _ := httputil.DumpRequest(req, true)
+
+	// Restore the original headers.
+	req.Header = origHeader
+
 	prettyPrintDump("Request Details", reqDump)
 
 	if res != nil {
