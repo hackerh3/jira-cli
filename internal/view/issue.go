@@ -379,7 +379,7 @@ func (i Issue) linkedIssues() string {
 }
 
 func (i Issue) comments() []issueComment {
-	// Total counts all comments; only the embedded first page is indexable.
+	// Total counts all comments; only the embedded newest page is indexable.
 	total := len(i.Data.Fields.Comment.Comments)
 	comments := make([]issueComment, 0, total)
 
