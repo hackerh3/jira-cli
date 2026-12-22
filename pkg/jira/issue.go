@@ -35,7 +35,9 @@ func (c *Client) GetIssue(key string, opts ...filter.Filter) (*Issue, error) {
 
 	iss.Fields.Description = ifaceToADF(iss.Fields.Description)
 
-	total := iss.Fields.Comment.Total
+	// The issue endpoint embeds only the first page of comments, so Total can exceed
+	// len(Comments); index by what was fetched.
+	total := len(iss.Fields.Comment.Comments)
 	limit := filter.Collection(opts).GetInt(issue.KeyIssueNumComments)
 	if limit > total {
 		limit = total

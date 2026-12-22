@@ -379,7 +379,8 @@ func (i Issue) linkedIssues() string {
 }
 
 func (i Issue) comments() []issueComment {
-	total := i.Data.Fields.Comment.Total
+	// Total counts all comments; only the embedded first page is indexable.
+	total := len(i.Data.Fields.Comment.Comments)
 	comments := make([]issueComment, 0, total)
 
 	if total == 0 {
@@ -498,10 +499,11 @@ func (i Issue) renderCompact(w io.Writer) error {
 	}
 
 	total := d.Fields.Comment.Total
+	fetched := len(d.Fields.Comment.Comments)
 	if total > 0 && i.Options.NumComments > 0 {
-		limit := min(int(i.Options.NumComments), total)
+		limit := min(int(i.Options.NumComments), fetched)
 		fmt.Fprintf(&s, "\nComments (%d total, showing %d):\n", total, limit)
-		for idx := total - 1; idx >= total-limit; idx-- {
+		for idx := fetched - 1; idx >= fetched-limit; idx-- {
 			c := d.Fields.Comment.Comments[idx]
 			author := c.Author.DisplayName
 			if author == "" {

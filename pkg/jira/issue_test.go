@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/ankitpokhrel/jira-cli/pkg/adf"
+	"github.com/ankitpokhrel/jira-cli/pkg/jira/filter/issue"
 )
 
 const (
@@ -898,4 +899,23 @@ func TestWatchIssue(t *testing.T) {
 
 	err = client.WatchIssueV2("TEST-1", "a12b3")
 	assert.Error(t, &ErrUnexpectedResponse{}, err)
+}
+
+func TestGetIssueCommentTotalAboveEmbeddedPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(`{"key":"TEST-1","fields":{"comment":{"total":112,"comments":[` +
+			`{"id":"1","body":{"version":1,"type":"doc","content":[]}},` +
+			`{"id":"2","body":{"version":1,"type":"doc","content":[]}}]}}}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(Config{Server: server.URL}, WithTimeout(3*time.Second))
+
+	actual, err := client.GetIssue("TEST-1", issue.NewNumCommentsFilter(5))
+	assert.NoError(t, err)
+	assert.Equal(t, 112, actual.Fields.Comment.Total)
+	assert.Len(t, actual.Fields.Comment.Comments, 2)
+	assert.IsType(t, &adf.ADF{}, actual.Fields.Comment.Comments[1].Body)
 }
